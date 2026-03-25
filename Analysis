@@ -1,0 +1,149 @@
+
+# %%
+import polars as pl
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report
+from xgboost import XGBClassifier
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+ 
+# %%
+data = pl.read_parquet("/Users/haramyeo/Desktop/DS WInter Project/FSU_Boosters/raw_data/fsu_donor_data/base_table.parquet")
+data.head()
+ 
+# %%
+# Target 생성: CYAnnualFundPledged 한 사람 중 실제로 Paid 했으면 1, 아니면 0
+data = data.filter(pl.col('CYAnnualFundPledged') > 0)
+data = data.with_columns(
+    pl.when(pl.col('CYAnnualFundPaid') > 0)
+        .then(1)
+        .otherwise(0)
+        .alias('target')
+)
+
+data.head()
+
+
+
+# --------변수1 YearsOfDonating---------
+
+# %%
+print(data['target'].value_counts())
+
+
+# %%
+data1 = data.select('target', 'YearsOfDonating').drop_nulls()
+ 
+x1 = data1.select('YearsOfDonating')
+y1 = data1.select('target')
+ 
+X_train, X_test, y_train, y_test = train_test_split(
+    x1, y1, test_size=0.2, random_state=42
+)
+ 
+model1 = XGBClassifier(scale_pos_weight=1257/12745)
+model1.fit(X_train, y_train)
+ 
+y_pred1 = model1.predict(X_test)
+print("===== valuable 1: YearsOfDonating =====")
+print(classification_report(y_test, y_pred1))
+
+
+# %%
+fig, ax = plt.subplots(figsize=(7, 5))
+ax.boxplot(
+    [data1.filter(pl.col('target')==0)['YearsOfDonating'].to_list(),
+     data1.filter(pl.col('target')==1)['YearsOfDonating'].to_list()],
+    labels=['Not Fulfilled (0)', 'Fulfilled (1)'],
+    patch_artist=True,
+    boxprops=dict(facecolor='#AED6F1'),
+    medianprops=dict(color='navy', linewidth=2)
+)
+ax.set_title('YearsOfDonating: Fulfilled vs Not Fulfilled')
+ax.set_ylabel('Years of Donating')
+plt.tight_layout()
+plt.show()
+
+
+
+# %%
+
+# ------- 변수 2: PYAnnualFundPledged (전년도 Pledge 금액) ------
+
+data2 = data.select('target', 'PYAnnualFundPledged').drop_nulls()
+ 
+x2 = data2.select('PYAnnualFundPledged')
+y2 = data2.select('target')
+ 
+X_train, X_test, y_train, y_test = train_test_split(
+    x2, y2, test_size=0.2, random_state=42
+)
+ 
+model2 = XGBClassifier(scale_pos_weight=1257/12745)
+model2.fit(X_train, y_train)
+ 
+y_pred2 = model2.predict(X_test)
+print("===== Valuable 2: PYAnnualFundPledged =====")
+print(classification_report(y_test, y_pred2))
+
+
+
+# %%
+
+
+bins = np.linspace(0, data2['PYAnnualFundPledged'].quantile(0.95), 40)
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.hist(data2.filter(pl.col('target')==0)['PYAnnualFundPledged'].to_list(), bins=bins, alpha=0.6, label='Not Fulfilled (0)', color='red')
+ax.hist(data2.filter(pl.col('target')==1)['PYAnnualFundPledged'].to_list(), bins=bins, alpha=0.6, label='Fulfilled (1)', color='green')
+ax.set_title('PYAnnualFundPledged: Fulfilled vs Not Fulfilled')
+ax.set_xlabel('Prior Year Pledge Amount ($)')
+ax.set_ylabel('Count')
+ax.legend()
+plt.tight_layout()
+plt.show()
+
+
+# %%
+
+# -------- 변수 3: LifetimeGivingRank (전체 기부자 중 순위) --------
+
+data3 = data.select('target', 'LifetimeGivingRank').drop_nulls()
+ 
+x3 = data3.select('LifetimeGivingRank')
+y3 = data3.select('target')
+ 
+X_train, X_test, y_train, y_test = train_test_split(
+    x3, y3, test_size=0.2, random_state=42
+)
+ 
+model3 = XGBClassifier(scale_pos_weight=1257/12745)
+model3.fit(X_train, y_train)
+ 
+y_pred3 = model3.predict(X_test)
+print("===== Valuable 3: LifetimeGivingRank =====")
+print(classification_report(y_test, y_pred3))
+
+# %%
+rate_by_rank = (
+    data3
+    .with_columns(
+        pl.col('LifetimeGivingRank')
+          .qcut(5, labels=['Top 20%', 'Top 40%', 'Top 60%', 'Top 80%', 'Bottom 20%'])
+          .alias('rank_bin')
+    )
+    .group_by('rank_bin')
+    .agg(pl.col('target').mean() * 100)
+    .sort('rank_bin')
+)
+
+fig, ax = plt.subplots(figsize=(8, 5))
+bars = ax.bar(rate_by_rank['rank_bin'].to_list(), rate_by_rank['target'].to_list(), color='#5DADE2', edgecolor='white')
+ax.bar_label(bars, fmt='%.1f%%', padding=3, fontsize=10)
+ax.set_title('Fulfillment Rate by LifetimeGivingRank')
+ax.set_xlabel('Rank Group')
+ax.set_ylabel('Fulfillment Rate (%)')
+ax.set_ylim(0, 100)
+plt.tight_layout()
+plt.show()  
