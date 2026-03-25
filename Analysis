@@ -52,6 +52,7 @@ print(classification_report(y_test, y_pred1))
 
 
 # %%
+# -------- Graph1: Boxplot
 fig, ax = plt.subplots(figsize=(7, 5))
 ax.boxplot(
     [data1.filter(pl.col('target')==0)['YearsOfDonating'].to_list(),
@@ -65,6 +66,60 @@ ax.set_title('YearsOfDonating: Fulfilled vs Not Fulfilled')
 ax.set_ylabel('Years of Donating')
 plt.tight_layout()
 plt.show()
+
+
+
+# %%
+# -------- Graph 2: Fulfillment Rate by Meaningful Year Groups --------
+data1_grouped = data1.with_columns(
+    pl.when(pl.col("YearsOfDonating") <= 2).then(pl.lit("0-2 years"))
+    .when(pl.col("YearsOfDonating") <= 5).then(pl.lit("3-5 years"))
+    .when(pl.col("YearsOfDonating") <= 10).then(pl.lit("6-10 years"))
+    .when(pl.col("YearsOfDonating") <= 15).then(pl.lit("11-15 years"))
+    .otherwise(pl.lit("16+ years"))
+    .alias("years_bin")
+)
+
+rate_by_years = (
+    data1_grouped
+    .group_by("years_bin")
+    .agg((pl.col("target").mean() * 100).alias("fulfillment_rate"))
+)
+
+# 원하는 순서대로 정렬용 숫자열 추가
+rate_by_years = (
+    rate_by_years
+    .with_columns(
+        pl.when(pl.col("years_bin") == "0-2 years").then(1)
+        .when(pl.col("years_bin") == "3-5 years").then(2)
+        .when(pl.col("years_bin") == "6-10 years").then(3)
+        .when(pl.col("years_bin") == "11-15 years").then(4)
+        .when(pl.col("years_bin") == "16+ years").then(5)
+        .alias("sort_order")
+    )
+    .sort("sort_order")
+)
+
+fig, ax = plt.subplots(figsize=(8, 5))
+
+bars = ax.bar(
+    rate_by_years["years_bin"].to_list(),
+    rate_by_years["fulfillment_rate"].to_list(),
+    color="#5DADE2",
+    edgecolor="white"
+)
+
+ax.bar_label(bars, fmt="%.1f%%", padding=3, fontsize=10)
+ax.set_title("Fulfillment Rate by Years of Donating")
+ax.set_xlabel("Years of Donating Group")
+ax.set_ylabel("Fulfillment Rate (%)")
+ax.set_ylim(0, 100)
+
+plt.tight_layout()
+plt.show()
+
+# %%
+print(rate_by_years)
 
 
 
@@ -93,16 +148,58 @@ print(classification_report(y_test, y_pred2))
 # %%
 
 
-bins = np.linspace(0, data2['PYAnnualFundPledged'].quantile(0.95), 40)
-fig, ax = plt.subplots(figsize=(8, 5))
-ax.hist(data2.filter(pl.col('target')==0)['PYAnnualFundPledged'].to_list(), bins=bins, alpha=0.6, label='Not Fulfilled (0)', color='red')
-ax.hist(data2.filter(pl.col('target')==1)['PYAnnualFundPledged'].to_list(), bins=bins, alpha=0.6, label='Fulfilled (1)', color='green')
-ax.set_title('PYAnnualFundPledged: Fulfilled vs Not Fulfilled')
-ax.set_xlabel('Prior Year Pledge Amount ($)')
-ax.set_ylabel('Count')
-ax.legend()
+# -------- Graph: Fulfillment Rate by PYAnnualFundPledged --------
+
+data2_grouped = data2.with_columns(
+    pl.when(pl.col("PYAnnualFundPledged") <= 100).then(pl.lit("$1-100"))
+    .when(pl.col("PYAnnualFundPledged") <= 500).then(pl.lit("$101-500"))
+    .when(pl.col("PYAnnualFundPledged") <= 1000).then(pl.lit("$501-1000"))
+    .when(pl.col("PYAnnualFundPledged") <= 2500).then(pl.lit("$1001-2500"))
+    .otherwise(pl.lit("$2500+"))
+    .alias("pledge_bin")
+)
+
+rate_by_pledge = (
+    data2_grouped
+    .group_by("pledge_bin")
+    .agg((pl.col("target").mean() * 100).alias("fulfillment_rate"))
+)
+
+# 순서 정렬
+rate_by_pledge = (
+    rate_by_pledge
+    .with_columns(
+        pl.when(pl.col("pledge_bin") == "$1-100").then(1)
+        .when(pl.col("pledge_bin") == "$101-500").then(2)
+        .when(pl.col("pledge_bin") == "$501-1000").then(3)
+        .when(pl.col("pledge_bin") == "$1001-2500").then(4)
+        .when(pl.col("pledge_bin") == "$2500+").then(5)
+        .alias("order")
+    )
+    .sort("order")
+)
+
+# -------- 그래프 --------
+fig, ax = plt.subplots(figsize=(8,5))
+
+bars = ax.bar(
+    rate_by_pledge["pledge_bin"].to_list(),
+    rate_by_pledge["fulfillment_rate"].to_list(),
+    color="#5DADE2"
+)
+
+ax.bar_label(bars, fmt="%.1f%%", padding=3)
+
+ax.set_title("Fulfillment Rate by Prior Year Pledge Amount")
+ax.set_xlabel("Prior Year Pledge Group")
+ax.set_ylabel("Fulfillment Rate (%)")
+ax.set_ylim(0,100)
+
 plt.tight_layout()
 plt.show()
+
+# %%
+print(rate_by_pledge)
 
 
 # %%
@@ -147,3 +244,43 @@ ax.set_ylabel('Fulfillment Rate (%)')
 ax.set_ylim(0, 100)
 plt.tight_layout()
 plt.show()  
+
+
+
+
+
+
+# %%
+# -------- Graph: Top vs Others --------
+
+data3_grouped = data3.with_columns(
+    pl.when(pl.col("LifetimeGivingRank") <= data3["LifetimeGivingRank"].quantile(0.2))
+    .then(pl.lit("Top 20% Donors"))
+    .otherwise(pl.lit("Other Donors"))
+    .alias("rank_group")
+)
+
+rate_by_group = (
+    data3_grouped
+    .group_by("rank_group")
+    .agg((pl.col("target").mean() * 100).alias("fulfillment_rate"))
+)
+
+fig, ax = plt.subplots(figsize=(6,5))
+
+bars = ax.bar(
+    rate_by_group["rank_group"].to_list(),
+    rate_by_group["fulfillment_rate"].to_list(),
+    color=["#5DADE2", "#EC7063"]
+)
+
+ax.bar_label(bars, fmt="%.1f%%")
+
+ax.set_title("Fulfillment Rate: Top Donors vs Others")
+ax.set_ylabel("Fulfillment Rate (%)")
+ax.set_ylim(0,100)
+
+plt.tight_layout()
+plt.show()
+# %%
+
